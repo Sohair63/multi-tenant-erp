@@ -11,6 +11,7 @@ gem "bootsnap", require: false
 gem "kamal", require: false
 gem "thruster", require: false
 gem "rack-cors"
+gem "jwt", "~> 2.9"
 
 # API documentation
 gem "rswag-api"

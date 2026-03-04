@@ -126,6 +126,8 @@ GEM
     json-schema (6.1.0)
       addressable (~> 2.8)
       bigdecimal (>= 3.1, < 5)
+    jwt (2.10.2)
+      base64
     kamal (2.10.1)
       activesupport (>= 7.0)
       base64 (~> 0.2)
@@ -379,6 +381,7 @@ DEPENDENCIES
   debug
   factory_bot_rails
   faker
+  jwt (~> 2.9)
   kamal
   pg (~> 1.1)
   puma (>= 5.0)
