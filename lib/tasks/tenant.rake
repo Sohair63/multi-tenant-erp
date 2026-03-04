@@ -16,7 +16,8 @@ namespace :tenant do
 
   desc "Run migrations for all tenant databases"
   task migrate: :environment do
-    Company.active.find_each do |company|
+    companies = Company.active.to_a
+    companies.each do |company|
       migrate_tenant(company)
       puts "Migrated: #{company.database_name}"
     end
@@ -31,8 +32,9 @@ namespace :tenant do
 
   desc "Drop and recreate all tenant databases, then migrate"
   task reset: :environment do
-    Company.active.find_each do |company|
-      drop_tenant_database(company) rescue nil
+    companies = Company.active.to_a
+    companies.each do |company|
+      drop_tenant_database(company) rescue nil # rubocop:disable Style/RescueModifier
       create_tenant_database(company)
       migrate_tenant(company)
       puts "Reset: #{company.database_name}"
@@ -40,11 +42,10 @@ namespace :tenant do
   end
 
   def create_tenant_database(company)
-    config = ActiveRecord::Base.connection_db_config.configuration_hash
-    ActiveRecord::Base.connection.execute(
-      "CREATE DATABASE #{ActiveRecord::Base.connection.quote_column_name(company.database_name)}
-       ENCODING '#{config[:encoding] || 'unicode'}'
-       TEMPLATE template0"
+    conn = ActiveRecord::Base.connection
+    conn.execute(
+      "CREATE DATABASE #{conn.quote_column_name(company.database_name)}
+       ENCODING 'unicode' TEMPLATE template0"
     )
   rescue ActiveRecord::StatementInvalid => e
     raise unless e.message.include?("already exists")
@@ -53,8 +54,9 @@ namespace :tenant do
   end
 
   def drop_tenant_database(company)
-    ActiveRecord::Base.connection.execute(
-      "DROP DATABASE IF EXISTS #{ActiveRecord::Base.connection.quote_column_name(company.database_name)}"
+    conn = ActiveRecord::Base.connection
+    conn.execute(
+      "DROP DATABASE IF EXISTS #{conn.quote_column_name(company.database_name)}"
     )
   end
 

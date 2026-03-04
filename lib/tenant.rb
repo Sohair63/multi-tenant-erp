@@ -8,42 +8,39 @@ module Tenant
 
     def current=(company)
       Thread.current[:current_tenant] = company
-      establish_connection_for(company) if company
     end
 
     def switch!(company)
       self.current = company
+      establish_tenant_connection(company)
     end
 
     def switch(company)
-      previous = current
+      previous_db = ActiveRecord::Base.connection.current_database
       switch!(company)
       yield
     ensure
-      switch!(previous)
+      self.current = nil
+      restore_main_connection(previous_db)
     end
 
     def reset!
-      Thread.current[:current_tenant] = nil
+      self.current = nil
+      main_config = Rails.configuration.database_configuration[Rails.env]
+      ActiveRecord::Base.establish_connection(main_config)
     end
 
     private
 
-    def establish_connection_for(company)
-      spec_name = "tenant_#{company.id}"
+    def establish_tenant_connection(company)
+      main_config = ActiveRecord::Base.connection_db_config.configuration_hash
+      tenant_config = main_config.merge(database: company.database_name)
+      ActiveRecord::Base.establish_connection(tenant_config)
+    end
 
-      unless ActiveRecord::Base.connection_handler.retrieve_connection_pool(spec_name, role: :writing)
-        base_config = ActiveRecord::Base.connection_db_config
-        config_hash = base_config.configuration_hash.merge(database: company.database_name)
-
-        db_config = ActiveRecord::DatabaseConfigurations::HashConfig.new(
-          base_config.env_name,
-          spec_name,
-          config_hash
-        )
-
-        ActiveRecord::Base.connection_handler.establish_connection(db_config, owner_name: spec_name)
-      end
+    def restore_main_connection(database_name)
+      main_config = ActiveRecord::Base.connection_db_config.configuration_hash
+      ActiveRecord::Base.establish_connection(main_config.merge(database: database_name))
     end
   end
 end
