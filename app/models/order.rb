@@ -1,16 +1,14 @@
 class Order < TenantRecord
+  ORDER_STATUSES = %w[pending confirmed shipped delivered cancelled]
+
   belongs_to :shop
   belongs_to :user
 
   has_many :order_items, dependent: :destroy
 
-  validates :status, presence: true, inclusion: { in: %w[pending confirmed shipped delivered cancelled] }
+  validates :status, presence: true, inclusion: { in: ORDER_STATUSES }
 
-  before_save :calculate_total
-
-  private
-
-  def calculate_total
-    self.total_amount = order_items.sum { |item| item.quantity * item.unit_price }
+  def total_amount
+    order_items.sum { |item| item.quantity * item.unit_price }
   end
 end

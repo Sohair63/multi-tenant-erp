@@ -1,17 +1,25 @@
 module Api
   class OrdersController < BaseController
     def index
-      orders = Order.includes(:order_items, :shop, :user).order(created_at: :desc)
-      render json: OrderSerializer.new(orders).serializable_hash
+      pagy, orders = pagy(:offset, Order)
+
+      render json: {
+        data: OrderSerializer.new(
+          orders.includes(:order_items, :shop, :user)
+        ).serializable_hash,
+        pagination: pagy.data_hash
+      }
     end
 
     def show
-      order = Order.includes(:order_items).find(params[:id])
+      order = Order.find(params[:id])
+
       render json: OrderSerializer.new(order).serializable_hash
     end
 
     def create
       result = OrderCreateService.new(params: order_params, user: current_user, company: current_company).call
+
       if result.success?
         render json: OrderSerializer.new(result.data).serializable_hash, status: :created
       else

@@ -1,6 +1,7 @@
 module Api
   class BaseController < ApplicationController
     include Authenticatable
+    include Pagy::Method
 
     before_action :authenticate_user!
 

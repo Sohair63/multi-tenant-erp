@@ -18,10 +18,11 @@ RSpec.describe "Api::Orders" do
 
       response "200", "returns orders list" do
         run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data).to be_an(Array)
-          expect(data).not_to be_empty
-          expect(data.first).to include("id", "status", "total_amount")
+          body = JSON.parse(response.body)
+          expect(body).to include("data", "pagination")
+          expect(body["data"]).to be_an(Array)
+          expect(body["data"]).not_to be_empty
+          expect(body["data"].first).to include("id", "status", "total_amount")
         end
       end
 
