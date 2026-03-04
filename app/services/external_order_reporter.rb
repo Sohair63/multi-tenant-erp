@@ -20,21 +20,13 @@ class ExternalOrderReporter < ApplicationService
   private
 
   def report_to_external_api
-    uri = URI(EXTERNAL_API_URL)
-    http = Net::HTTP.new(uri.host, uri.port)
-    http.use_ssl = true
-    http.open_timeout = 10
-    http.read_timeout = 10
-
-    request = Net::HTTP::Post.new(uri.path)
-    request["Content-Type"] = "application/json"
-    request["Authorization"] = "Bearer #{API_KEY}"
-    request["X-Request-Id"] = SecureRandom.uuid
-    request.body = build_payload.to_json
-
-    http.request(request)
-  rescue Net::OpenTimeout, Net::ReadTimeout, SocketError, Errno::ECONNREFUSED => e
-    raise ReportingError, "Connection failed: #{e.message}"
+    HttpClient.post(
+      EXTERNAL_API_URL,
+      body: build_payload,
+      headers: { "Authorization" => "Bearer #{API_KEY}" }
+    )
+  rescue HttpClient::ConnectionError => e
+    raise ReportingError, e.message
   end
 
   def handle_response(response)
