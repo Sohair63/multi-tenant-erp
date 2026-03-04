@@ -1,0 +1,94 @@
+---
+openapi: 3.0.1
+info:
+  title: Multi-Tenant ERP API
+  version: v1
+  description: API documentation for the Multi-Tenant ERP platform
+paths:
+  "/api/orders":
+    get:
+      summary: List orders
+      tags:
+      - Orders
+      security:
+      - bearer_auth: []
+      responses:
+        '200':
+          description: returns orders list
+        '401':
+          description: unauthorized without token
+    post:
+      summary: Create an order
+      tags:
+      - Orders
+      security:
+      - bearer_auth: []
+      parameters: []
+      responses:
+        '201':
+          description: order created
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order:
+                  type: object
+                  properties:
+                    shop_id:
+                      type: integer
+                    items:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          product_id:
+                            type: integer
+                          quantity:
+                            type: integer
+                  required:
+                  - shop_id
+                  - items
+  "/api/login":
+    post:
+      summary: Authenticate a user
+      tags:
+      - Authentication
+      parameters: []
+      responses:
+        '200':
+          description: successful login
+        '401':
+          description: unknown company
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                session:
+                  type: object
+                  properties:
+                    email:
+                      type: string
+                      example: admin@acme.com
+                    password:
+                      type: string
+                      example: password123
+                    subdomain:
+                      type: string
+                      example: acme
+                  required:
+                  - email
+                  - password
+                  - subdomain
+servers:
+- url: http://localhost:3000
+  description: Development server
+components:
+  securitySchemes:
+    bearer_auth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
