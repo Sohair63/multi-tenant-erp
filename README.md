@@ -87,9 +87,9 @@ bundle exec rake rswag:specs:swaggerize
 | Method | Path | Description | Auth Required |
 |--------|------|-------------|:---:|
 | `POST` | `/api/login` | Authenticate a company user | No |
-| `GET` | `/api/orders` | List all orders for the tenant | Yes (JWT) |
+| `GET` | `/api/orders` | List orders (paginated) | Yes (JWT) |
 | `GET` | `/api/orders/:id` | Show a specific order | Yes (JWT) |
-| `POST` | `/api/orders` | Create a new order | Yes (JWT) |
+| `POST` | `/api/orders` | Create a new order (returns `201`) | Yes (JWT) |
 
 ### Authentication Flow
 
@@ -194,10 +194,11 @@ bundle exec rspec
 # By category
 bundle exec rspec spec/models          # Model specs (Company, Product)
 bundle exec rspec spec/requests        # API/Swagger request specs (Login, Orders)
-bundle exec rspec spec/services        # Service specs (JwtService, ProductCsvImporter)
+bundle exec rspec spec/services        # Service specs (ProductCsvImporter)
+bundle exec rspec spec/lib             # Lib specs (JsonWebToken)
 
 # Single file
-bundle exec rspec spec/services/jwt_service_spec.rb
+bundle exec rspec spec/lib/json_web_token_spec.rb
 
 # With documentation format
 bundle exec rspec --format documentation
@@ -227,11 +228,12 @@ bundle exec brakeman
 app/
 ├── controllers/
 │   ├── api/
-│   │   ├── base_controller.rb        # Authenticated base (JWT + tenant switching)
-│   │   ├── orders_controller.rb      # Orders CRUD
-│   │   └── sessions_controller.rb    # Login endpoint
+│   │   ├── base_controller.rb        # Auth + exception handling + pagination (Pagy)
+│   │   ├── orders_controller.rb      # Orders CRUD (delegates to OrderCreateService)
+│   │   └── sessions_controller.rb    # Login endpoint (delegates to LoginService)
 │   ├── concerns/
 │   │   ├── authenticatable.rb        # JWT token verification + tenant resolution
+│   │   ├── exception_handler.rb      # rescue_from RecordNotFound, RecordInvalid, ParameterMissing
 │   │   └── tenant_scoped.rb          # Auto tenant switching for controllers
 │   └── application_controller.rb
 ├── jobs/
@@ -239,7 +241,7 @@ app/
 │   └── report_order_job.rb           # Async order reporting with retries
 ├── serializers/
 │   ├── order_serializer.rb           # Order with nested shop, user, items
-│   ├── order_item_serializer.rb      # OrderItem (id, product_id, qty, price)
+│   ├── order_item_serializer.rb      # OrderItem (id, product_id, quantity, unit_price)
 │   ├── shop_serializer.rb            # Shop (id, name) — lightweight for nesting
 │   ├── user_serializer.rb            # User (id, email, name, role)
 │   ├── company_serializer.rb         # Company (id, name, subdomain)
@@ -251,12 +253,15 @@ app/
 │   ├── user.rb                       # Tenant — bcrypt auth, roles
 │   ├── shop.rb                       # Tenant — company locations
 │   ├── product.rb                    # Tenant — master catalog + shop-specific
-│   ├── order.rb                      # Tenant — auto-calculates total
+│   ├── order.rb                      # Tenant — runtime total_amount calculation
 │   └── order_item.rb                 # Tenant — line items
 └── services/
-    ├── jwt_service.rb                # JWT encode/decode (HS256, 24h expiry)
-    ├── external_order_reporter.rb    # HTTP client for third-party API
-    └── product_csv_importer.rb       # CSV upsert logic by SKU
+    ├── application_service.rb        # Base class with .call convention
+    ├── result.rb                     # Value object returned by all services
+    ├── login_service.rb              # Company lookup + auth + JWT generation
+    ├── order_create_service.rb       # Transaction, item building, job enqueue
+    ├── external_order_reporter.rb    # Posts orders to external API via HttpClient
+    └── product_csv_importer.rb       # CSV upsert logic by SKU via CsvReader
 
 config/
 ├── database.yml                      # PostgreSQL config (main DB)
@@ -272,11 +277,25 @@ db/
 │   ├── create_products.rb
 │   ├── create_orders.rb
 │   └── create_order_items.rb
-├── seeds.rb                          # Full setup: companies + tenant DBs + data
-└── schema.rb                         # Main DB schema
+├── seeds.rb                          # Orchestrator — loads seed files + creates tenant DBs
+├── seeds/                            # Domain-specific seed files
+│   ├── companies.rb
+│   ├── users.rb
+│   ├── shops.rb
+│   ├── products.rb
+│   └── orders.rb
+├── schema.rb                         # Main DB schema (companies only)
+└── tenant_schema.rb                  # Tenant DB schema (auto-dumped)
 
 lib/
-├── tenant.rb                         # Core multi-tenancy module
+├── tenant.rb                         # Core multi-tenancy module (~45 lines)
+├── json_web_token.rb                 # JWT encode/decode (HS256, 24h expiry)
+├── csv_reader.rb                     # Generic CSV file reader
+├── http_client.rb                    # Generic HTTP client (.post, .get)
+├── generators/
+│   └── tenant_migration/             # rails generate tenant_migration
+│       ├── tenant_migration_generator.rb
+│       └── templates/migration.rb.erb
 └── tasks/
     └── tenant.rake                   # Rake tasks for tenant DB management
 
@@ -288,7 +307,8 @@ spec/
 ├── factories/                        # FactoryBot factories (all models)
 ├── models/                           # Model validations, scopes
 ├── requests/api/                     # Swagger request specs
-├── services/                         # Service unit tests
+├── services/                         # Service unit tests (ProductCsvImporter)
+├── lib/                              # Lib unit tests (JsonWebToken)
 └── support/
     └── tenant_helper.rb              # Test tenant DB lifecycle management
 ```
@@ -349,7 +369,7 @@ We use a custom `Tenant` module (`lib/tenant.rb`, ~45 lines) instead of a multi-
 
 **Benefits of our custom approach:**
 
-- **~165 lines total** (`lib/tenant.rb` + `lib/tasks/tenant.rake` + generator) — easy to understand, debug, and extend
+- **~185 lines total** (`lib/tenant.rb` + `lib/tasks/tenant.rake` + generator) — easy to understand, debug, and extend
 - **Zero external dependencies** — no risk of gem abandonment breaking production
 - **Full control** — connection switching, thread safety, and error handling are explicit in our code. No surprises from monkey-patched Rails internals during upgrades
 - **Apartment-level DX** — custom generator, auto-migrating `db:migrate`, automatic schema dumps. Developer workflow is seamless:
@@ -397,7 +417,7 @@ Company (main DB)
 **Key decisions:**
 
 - **Product.shop_id**: `nil` means master catalog (available to all shops), a value means shop-specific. `Product.for_shop(shop)` returns both.
-- **Order.total_amount**: Auto-calculated via `before_save` callback from `order_items`. Always consistent with line items.
+- **Order.total_amount**: Computed at runtime by summing `order_items` (`quantity * unit_price`). No database column — avoids race conditions with concurrent item updates.
 - **User.role**: Simple string enum (`admin`, `manager`, `staff`). Sufficient for this scope; can be replaced with a proper RBAC system.
 - **TenantRecord**: Abstract base class — all tenant models inherit from it. Serves as a semantic marker and future hook point.
 
@@ -411,7 +431,7 @@ Company (main DB)
 ### 5. External Order Reporting
 
 - After order creation, a `ReportOrderJob` is enqueued to report the order to a mock third-party API.
-- `ExternalOrderReporter` is a service class that handles the HTTP request, payload construction, and response handling.
+- `ExternalOrderReporter` is a service class that delegates HTTP calls to `HttpClient` (generic utility in `lib/`) and handles payload construction and response handling.
 - Uses Bearer token authentication for the external API (configurable via `EXTERNAL_API_KEY` env var).
 - The job retries up to 5 times with polynomial backoff on connection failures or server errors.
 - The order is marked as `reported_to_external: true` with a `reported_at` timestamp on success.
@@ -442,9 +462,9 @@ Error responses (`render json: { error: "..." }`) remain as inline hashes — th
 ### 8. CSV Product Synchronization
 
 - `ProductSyncJob` iterates all active companies and looks for a CSV file at `data/csv/{subdomain}_products.csv`.
-- `ProductCsvImporter` reads the CSV and upserts products by SKU (creates new, updates existing).
+- `ProductCsvImporter` delegates file reading to `CsvReader` (generic utility in `lib/`) and upserts products by SKU (creates new, updates existing). Products are batch-loaded to avoid N+1 queries.
 - Each company is processed inside a `Tenant.switch` block for isolation.
-- If no CSV file exists for a company, it's silently skipped.
+- If no CSV file exists for a company, it's silently skipped (`CsvReader::FileNotFoundError`).
 
 CSV format:
 
@@ -462,12 +482,12 @@ ACME-002,Gadget Plus,Advanced electronic gadget,49.99
 
 | Category | File | Tests | What's covered |
 |----------|------|:-----:|----------------|
-| Models | `company_spec.rb` | 6 | Validations (name, subdomain, database_name), uniqueness, `.active` scope |
-| Models | `product_spec.rb` | 6 | Validations (name, sku, price), `.master_catalog`, `.for_shop` scopes |
-| Services | `jwt_service_spec.rb` | 3 | Encode, decode, expired token handling |
-| Services | `product_csv_importer_spec.rb` | 3 | Create from CSV, update existing, missing file error |
-| Requests | `sessions_spec.rb` | 3 | Successful login, invalid credentials, unknown company |
-| Requests | `orders_spec.rb` | 3 | List orders, create order, unauthorized access |
+| Models | `spec/models/company_spec.rb` | 6 | Validations (name, subdomain, database_name), uniqueness, `.active` scope |
+| Models | `spec/models/product_spec.rb` | 7 | Validations (name, sku, price), uniqueness, `.master_catalog`, `.for_shop` scopes |
+| Lib | `spec/lib/json_web_token_spec.rb` | 4 | Encode, decode valid/invalid/expired tokens |
+| Services | `spec/services/product_csv_importer_spec.rb` | 3 | Create from CSV, update existing, missing file error |
+| Requests | `spec/requests/api/sessions_spec.rb` | 3 | Successful login, invalid credentials, unknown company |
+| Requests | `spec/requests/api/orders_spec.rb` | 3 | List orders, create order, unauthorized access |
 
 **Additional tests recommended for production:**
 - Job specs: `ReportOrderJob` enqueuing/execution, `ProductSyncJob` tenant iteration
@@ -493,6 +513,7 @@ ACME-002,Gadget Plus,Advanced electronic gadget,49.99
 | `solid_queue` | Background jobs with recurring schedules |
 | `solid_cache` | Database-backed Rails cache |
 | `alba` | JSON serialization (declarative DSL) |
+| `pagy` | Pagination (lightweight, fast) |
 | `rack-cors` | Cross-origin resource sharing |
 | `rswag-api` + `rswag-ui` | Swagger UI and API docs serving |
 | `rspec-rails` | Test framework |
@@ -514,7 +535,7 @@ rails c                              # Rails console
 
 # Main database
 rails db:create                      # Create main DB
-rails db:migrate                     # Run main DB migrations
+rails db:migrate                     # Run main + tenant migrations (auto)
 rails db:seed                        # Seed companies + tenant DBs + sample data
 
 # Tenant databases
