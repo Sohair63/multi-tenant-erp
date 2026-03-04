@@ -1,156 +1,448 @@
 # Multi-Tenant ERP Platform
 
-A Rails 8 API-only application demonstrating a multi-tenant ERP system with strict data isolation between client companies.
+A Rails 8 API-only application demonstrating a multi-tenant ERP system where each client company operates on a completely isolated database.
 
-## Tech Stack
+---
 
-- **Ruby** 3.3.2
-- **Rails** 8.0.2 (API-only)
-- **PostgreSQL** (separate database per tenant)
-- **Solid Queue** (background jobs with recurring schedules)
-- **JWT** (authentication)
-- **RSpec** + **rswag** (testing + Swagger docs)
+## Prerequisites
 
-## Quick Start
+| Dependency | Version |
+|------------|---------|
+| Ruby | 3.3.2 |
+| Rails | 8.0.2+ (runs on 8.0.4) |
+| PostgreSQL | 14+ |
+| Bundler | 2.x |
+
+## Setup
 
 ```bash
-# Install dependencies
+# 1. Clone and install dependencies
+git clone <repo-url> && cd multi-tenant-erp
 bundle install
 
-# Create the main database and run migrations
+# 2. Create the main application database and run migrations
 rails db:create db:migrate
 
-# Seed companies, create tenant databases, and populate sample data
+# 3. Seed everything (creates companies + tenant databases + sample data)
 rails db:seed
+```
 
-# Start the server
+`rails db:seed` does the following automatically:
+- Creates 2 companies in the main database (Acme Corporation, Globex Industries)
+- Creates a separate PostgreSQL database for each company
+- Runs all tenant migrations inside each tenant database
+- Seeds each tenant with users, shops, products, and a sample order
+
+```bash
+# 4. Start the server
 rails s
 ```
 
+The API is now available at `http://localhost:3000`.
+
+---
+
+## Seed Data & Test Credentials
+
+| Company | Subdomain | Database |
+|---------|-----------|----------|
+| Acme Corporation | `acme` | `tenant_acme_development` |
+| Globex Industries | `globex` | `tenant_globex_development` |
+
+**Users per company** (password for all: `password123`):
+
+| Role | Email |
+|------|-------|
+| Admin | `admin@{subdomain}.com` |
+| Manager | `manager@{subdomain}.com` |
+| Staff | `staff@{subdomain}.com` |
+
+Each company also gets:
+- 2 shops (Main Store + Branch)
+- 4 products (3 in the master catalog, 1 shop-specific)
+- 1 sample order with 2 line items
+
+---
+
+## API Documentation (Swagger)
+
+Interactive Swagger UI is available at:
+
+```
+http://localhost:3000/api-docs
+```
+
+The OpenAPI 3.0 spec is auto-generated from the request specs and lives at `swagger/v1/swagger.yaml`.
+
+To regenerate after adding new request specs:
+
+```bash
+bundle exec rake rswag:specs:swaggerize
+```
+
+---
+
 ## API Endpoints
 
-| Method | Path | Description | Auth |
-|--------|------|-------------|------|
-| POST | `/api/login` | Authenticate a user | No |
-| GET | `/api/orders` | List orders | JWT |
-| GET | `/api/orders/:id` | Show order | JWT |
-| POST | `/api/orders` | Create order | JWT |
+| Method | Path | Description | Auth Required |
+|--------|------|-------------|:---:|
+| `POST` | `/api/login` | Authenticate a company user | No |
+| `GET` | `/api/orders` | List all orders for the tenant | Yes (JWT) |
+| `GET` | `/api/orders/:id` | Show a specific order | Yes (JWT) |
+| `POST` | `/api/orders` | Create a new order | Yes (JWT) |
 
-**Swagger UI**: Visit `/api-docs` when the server is running.
+### Authentication Flow
 
-### Login Example
+**1. Login** — obtain a JWT token:
 
 ```bash
-curl -X POST http://localhost:3000/api/login \
+curl -s -X POST http://localhost:3000/api/login \
   -H "Content-Type: application/json" \
-  -d '{"session": {"email": "admin@acme.com", "password": "password123", "subdomain": "acme"}}'
+  -d '{
+    "session": {
+      "email": "admin@acme.com",
+      "password": "password123",
+      "subdomain": "acme"
+    }
+  }'
 ```
 
-### Authenticated Request
+Response:
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiJ9...",
+  "user": { "id": 1, "email": "admin@acme.com", "name": "Admin User", "role": "admin" },
+  "company": { "id": 1, "name": "Acme Corporation", "subdomain": "acme" }
+}
+```
+
+**2. Use the token** in subsequent requests:
 
 ```bash
-curl http://localhost:3000/api/orders \
-  -H "Authorization: Bearer <token_from_login>"
+# List orders
+curl -s http://localhost:3000/api/orders \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9..."
+
+# Create an order (replace shop_id and product_id with actual IDs)
+curl -s -X POST http://localhost:3000/api/orders \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9..." \
+  -d '{
+    "order": {
+      "shop_id": 1,
+      "items": [
+        { "product_id": 1, "quantity": 3 },
+        { "product_id": 2, "quantity": 1 }
+      ]
+    }
+  }'
 ```
+
+JWT tokens expire after **24 hours**.
+
+---
+
+## Tenant Management (Rake Tasks)
+
+```bash
+# Create databases for all active companies
+rake tenant:create_all
+
+# Create database for a specific company
+COMPANY_ID=1 rake tenant:create
+
+# Run tenant migrations for all companies
+rake tenant:migrate
+
+# Drop a specific company's database
+COMPANY_ID=1 rake tenant:drop
+
+# Full reset (drop + create + migrate) for all companies
+rake tenant:reset
+```
+
+---
 
 ## Running Tests
 
 ```bash
-bundle exec rspec                    # Full suite (26 specs)
-bundle exec rspec spec/models        # Model specs only
-bundle exec rspec spec/requests      # API/Swagger specs only
-bundle exec rspec spec/services      # Service specs only
+# Full suite (26 specs)
+bundle exec rspec
+
+# By category
+bundle exec rspec spec/models          # Model specs (Company, Product)
+bundle exec rspec spec/requests        # API/Swagger request specs (Login, Orders)
+bundle exec rspec spec/services        # Service specs (JwtService, ProductCsvImporter)
+
+# Single file
+bundle exec rspec spec/services/jwt_service_spec.rb
+
+# With documentation format
+bundle exec rspec --format documentation
 ```
+
+The test suite automatically:
+- Creates a temporary tenant test database (`tenant_test_rspec`)
+- Runs tenant migrations
+- Seeds test data for request specs
+- Cleans up the test database after the suite
+
+### Code Quality
+
+```bash
+# RuboCop linting
+bundle exec rubocop
+
+# Security analysis
+bundle exec brakeman
+```
+
+---
+
+## Project Structure
+
+```
+app/
+├── controllers/
+│   ├── api/
+│   │   ├── base_controller.rb        # Authenticated base (JWT + tenant switching)
+│   │   ├── orders_controller.rb      # Orders CRUD
+│   │   └── sessions_controller.rb    # Login endpoint
+│   ├── concerns/
+│   │   ├── authenticatable.rb        # JWT token verification + tenant resolution
+│   │   └── tenant_scoped.rb          # Auto tenant switching for controllers
+│   └── application_controller.rb
+├── jobs/
+│   ├── product_sync_job.rb           # Periodic CSV sync (every 6h)
+│   └── report_order_job.rb           # Async order reporting with retries
+├── models/
+│   ├── application_record.rb         # Base for main DB models
+│   ├── tenant_record.rb              # Abstract base for tenant DB models
+│   ├── company.rb                    # Main DB — tenant registry
+│   ├── user.rb                       # Tenant — bcrypt auth, roles
+│   ├── shop.rb                       # Tenant — company locations
+│   ├── product.rb                    # Tenant — master catalog + shop-specific
+│   ├── order.rb                      # Tenant — auto-calculates total
+│   └── order_item.rb                 # Tenant — line items
+└── services/
+    ├── jwt_service.rb                # JWT encode/decode (HS256, 24h expiry)
+    ├── external_order_reporter.rb    # HTTP client for third-party API
+    └── product_csv_importer.rb       # CSV upsert logic by SKU
+
+config/
+├── database.yml                      # PostgreSQL config (main DB)
+├── routes.rb                         # API namespace + Swagger mount
+└── recurring.yml                     # Solid Queue schedule (ProductSyncJob)
+
+db/
+├── migrate/                          # Main DB migrations
+│   └── create_companies.rb
+├── tenant_migrate/                   # Tenant DB migrations
+│   ├── create_users.rb
+│   ├── create_shops.rb
+│   ├── create_products.rb
+│   ├── create_orders.rb
+│   └── create_order_items.rb
+├── seeds.rb                          # Full setup: companies + tenant DBs + data
+└── schema.rb                         # Main DB schema
+
+lib/
+├── tenant.rb                         # Core multi-tenancy module
+└── tasks/
+    └── tenant.rake                   # Rake tasks for tenant DB management
+
+data/csv/                             # Sample CSV files for product sync
+├── acme_products.csv
+└── globex_products.csv
+
+spec/
+├── factories/                        # FactoryBot factories (all models)
+├── models/                           # Model validations, scopes
+├── requests/api/                     # Swagger request specs
+├── services/                         # Service unit tests
+└── support/
+    └── tenant_helper.rb              # Test tenant DB lifecycle management
+```
+
+---
 
 ## Architectural Decisions
 
-### Multi-Database Approach
+### 1. Multi-Database Approach (Database-per-Tenant)
 
-**Strategy**: Database-per-tenant with dynamic connection switching.
+**Strategy**: Each company gets its own dedicated PostgreSQL database. The main application database stores only the company registry.
 
-- **Main database** (`multi_tenant_erp_*`): Stores the `companies` table with tenant metadata (subdomain, database_name).
-- **Tenant databases** (`tenant_{subdomain}_*`): Each company gets a dedicated PostgreSQL database containing all business data (users, shops, products, orders).
+```
+┌──────────────────────┐     ┌─────────────────────────┐
+│   Main Database       │     │   Tenant: Acme (DB)     │
+│  (multi_tenant_erp_*) │     │  (tenant_acme_*)        │
+│                       │     │                         │
+│  ┌─────────────────┐ │     │  ┌─────────┐ ┌───────┐ │
+│  │   companies     │ │────>│  │ users   │ │ shops │ │
+│  └─────────────────┘ │     │  ├─────────┤ ├───────┤ │
+└──────────────────────┘     │  │products │ │orders │ │
+                              │  └─────────┘ └───────┘ │
+                              └─────────────────────────┘
+```
 
-**Why database-per-tenant?**
-- Strongest data isolation — impossible for queries to leak across tenants
-- Independent backup/restore per client
-- Easier regulatory compliance (data residency)
-- Independent schema migrations per tenant if needed
+**Why this approach?**
+- **Strongest isolation**: Impossible for a query to accidentally leak data across tenants — they live in entirely different databases.
+- **Independent operations**: Each tenant DB can be backed up, restored, or migrated independently.
+- **Regulatory compliance**: Data residency requirements are trivially satisfied.
+- **Clean separation**: No need for `WHERE company_id = ?` on every query — if you're connected to the right DB, all data is yours.
 
-**How it works:**
-1. `Tenant.switch(company)` swaps `ActiveRecord::Base`'s connection to the tenant database for the duration of a block.
-2. `Tenant.switch!(company)` sets the connection for the remainder of the request (used by `Authenticatable` concern).
-3. `Company` model maintains its own dedicated connection pool to the main database, so Company queries work even during tenant switching.
-4. `TenantRecord` is an abstract base class that all tenant models inherit from — it serves as a semantic marker and future extension point.
+**How connection switching works:**
 
-**Migration paths:**
-- `db/migrate/` — Main database migrations (Company table)
-- `db/tenant_migrate/` — Tenant database migrations (Users, Shops, Products, Orders)
-- `rake tenant:migrate` — Runs tenant migrations across all active companies
+| Method | Usage | Behavior |
+|--------|-------|----------|
+| `Tenant.switch(company) { }` | Seed scripts, background jobs | Block-scoped — restores previous connection in `ensure` |
+| `Tenant.switch!(company)` | Request lifecycle (via `Authenticatable`) | Sets connection for the rest of the request |
+| `Tenant.reset!` | After-action cleanup | Restores connection to the main database |
+| `Tenant.current` | Anywhere | Returns the currently active company (or `nil`) |
 
-### Background Job Design
+**Rails 8 specifics**: `Tenant.switch` works by calling `ActiveRecord::Base.establish_connection` with the tenant's database config. The `Company` model has its own dedicated connection pool (`establish_connection` at class load time) so it can always query the main database regardless of the current tenant context.
 
-**Engine**: Solid Queue (Rails 8 default, database-backed)
+### 2. Domain Model
 
-**Jobs:**
-- `ReportOrderJob` — Reports each order to a mock third-party API after creation. Uses polynomial backoff retry (5 attempts) to ensure reliable delivery.
-- `ProductSyncJob` — Periodically syncs the master product catalog from CSV. Iterates all active companies with per-company tenant isolation.
+```
+Company (main DB)
+  │
+  └── Tenant Database
+        ├── User (admin | manager | staff)
+        ├── Shop
+        │     └── Product (shop-specific, shop_id present)
+        ├── Product (master catalog, shop_id = nil)
+        └── Order
+              └── OrderItem
+```
 
-**Recurring schedule** (via `config/recurring.yml`):
-- Product sync runs every 6 hours across all tenants.
+**Key decisions:**
 
-**Why Solid Queue?**
-- Ships with Rails 8, zero additional infrastructure
-- Database-backed with recurring job support built-in
-- Suitable for this scale; can migrate to Sidekiq/Redis if throughput demands grow
+- **Product.shop_id**: `nil` means master catalog (available to all shops), a value means shop-specific. `Product.for_shop(shop)` returns both.
+- **Order.total_amount**: Auto-calculated via `before_save` callback from `order_items`. Always consistent with line items.
+- **User.role**: Simple string enum (`admin`, `manager`, `staff`). Sufficient for this scope; can be replaced with a proper RBAC system.
+- **TenantRecord**: Abstract base class — all tenant models inherit from it. Serves as a semantic marker and future hook point.
 
-### Domain Modeling
+### 3. Authentication (JWT)
 
-**Key design decisions:**
+- Login requires `email`, `password`, and `subdomain` (to identify the company).
+- The JWT payload contains `user_id` and `company_id`, so every authenticated request can resolve the tenant.
+- Tokens are signed with HS256 using the Rails secret key base and expire after 24 hours.
+- The `Authenticatable` concern handles the full flow: decode token → find company → switch tenant → find user.
 
-1. **Product dual-scope**: Products with `shop_id: nil` belong to the company master catalog. Products with a `shop_id` are shop-specific. The `Product.for_shop(shop)` scope returns both master and shop-specific products, matching the business requirement.
+### 4. External Order Reporting
 
-2. **Order total calculation**: `Order#calculate_total` runs as a `before_save` callback, computing the total from `order_items`. This keeps the total always consistent with line items.
+- After order creation, a `ReportOrderJob` is enqueued to report the order to a mock third-party API.
+- `ExternalOrderReporter` is a service class that handles the HTTP request, payload construction, and response handling.
+- Uses Bearer token authentication for the external API (configurable via `EXTERNAL_API_KEY` env var).
+- The job retries up to 5 times with polynomial backoff on connection failures or server errors.
+- The order is marked as `reported_to_external: true` with a `reported_at` timestamp on success.
 
-3. **User authentication**: Uses `has_secure_password` (bcrypt) with JWT tokens. The JWT payload embeds both `user_id` and `company_id`, allowing the `Authenticatable` concern to resolve the tenant and user in a single flow.
+### 5. Background Jobs (Solid Queue)
 
-4. **External order reporting**: Extracted into `ExternalOrderReporter` service class to isolate HTTP concerns from the Order model. Uses `ReportOrderJob` for async reliability with retry semantics.
+**Why Solid Queue?** It ships with Rails 8, requires no additional infrastructure (Redis, etc.), and supports recurring schedules natively via `config/recurring.yml`.
 
-5. **CSV import**: `ProductCsvImporter` uses `find_or_initialize_by(sku:)` for upsert semantics — creating new products and updating existing ones based on SKU.
+| Job | Trigger | Schedule | Behavior |
+|-----|---------|----------|----------|
+| `ReportOrderJob` | After order creation | On-demand | Reports order to external API, retries 5x |
+| `ProductSyncJob` | Recurring | Every 6 hours | Syncs CSV products for all active tenants |
 
-### Test Strategy
+### 6. CSV Product Synchronization
 
-**Recommended test coverage:**
+- `ProductSyncJob` iterates all active companies and looks for a CSV file at `data/csv/{subdomain}_products.csv`.
+- `ProductCsvImporter` reads the CSV and upserts products by SKU (creates new, updates existing).
+- Each company is processed inside a `Tenant.switch` block for isolation.
+- If no CSV file exists for a company, it's silently skipped.
 
-| Layer | What to test | Implemented |
-|-------|-------------|-------------|
-| Models | Validations, scopes, associations, callbacks | Company, Product |
-| Services | Business logic with various inputs/edge cases | JwtService, ProductCsvImporter |
-| Requests | Full HTTP lifecycle, auth flows, error cases | Login (3 cases), Orders (3 cases) |
-| Jobs | Enqueuing, execution, tenant isolation | Recommended |
-| Integration | End-to-end flows (login -> create order -> verify) | Recommended |
-
-**Test infrastructure:**
-- `TenantHelper` manages a dedicated test tenant database lifecycle
-- `:tenant` metadata tag wraps specs in a tenant connection with transaction rollback
-- Pre-seeded persistent data for request specs (committed before test transactions)
-- FactoryBot factories for all models
-
-### Seed Data
-
-Two sample companies are seeded:
-- **Acme Corporation** (`acme`) — admin@acme.com / password123
-- **Globex Industries** (`globex`) — admin@globex.com / password123
-
-Each company gets: 3 users (admin/manager/staff), 2 shops, 4 products (3 master + 1 shop-specific), and 1 sample order.
-
-### CSV Product Sync
-
-Place CSV files at `data/csv/{subdomain}_products.csv`. The CSV format:
+CSV format:
 
 ```csv
 sku,name,description,price
 ACME-001,Widget Pro,High-quality industrial widget,29.99
+ACME-002,Gadget Plus,Advanced electronic gadget,49.99
 ```
 
-The `ProductSyncJob` runs every 6 hours and processes CSVs for all active companies.
+---
+
+## Test Strategy
+
+**26 specs across 4 categories:**
+
+| Category | File | Tests | What's covered |
+|----------|------|:-----:|----------------|
+| Models | `company_spec.rb` | 6 | Validations (name, subdomain, database_name), uniqueness, `.active` scope |
+| Models | `product_spec.rb` | 6 | Validations (name, sku, price), `.master_catalog`, `.for_shop` scopes |
+| Services | `jwt_service_spec.rb` | 3 | Encode, decode, expired token handling |
+| Services | `product_csv_importer_spec.rb` | 3 | Create from CSV, update existing, missing file error |
+| Requests | `sessions_spec.rb` | 3 | Successful login, invalid credentials, unknown company |
+| Requests | `orders_spec.rb` | 3 | List orders, create order, unauthorized access |
+
+**Additional tests recommended for production:**
+- Job specs: `ReportOrderJob` enqueuing/execution, `ProductSyncJob` tenant iteration
+- Model specs: User validations, Order callbacks, OrderItem associations
+- Integration: Full login → create order → verify reporting flow
+- Edge cases: Expired JWT, inactive company, concurrent tenant switching
+
+**Test infrastructure:**
+- `TenantHelper` (`spec/support/tenant_helper.rb`) manages the test tenant database lifecycle (create, migrate, seed, teardown).
+- Tests tagged with `:tenant` run inside a `Tenant.switch` block with transaction rollback for isolation.
+- Request specs use pre-seeded persistent data to work correctly with Rails' connection pool management.
+- FactoryBot factories are provided for all 6 models.
+
+---
+
+## Key Gems
+
+| Gem | Purpose |
+|-----|---------|
+| `pg` | PostgreSQL adapter |
+| `bcrypt` | Password hashing (`has_secure_password`) |
+| `jwt` | JSON Web Token generation/verification |
+| `solid_queue` | Background jobs with recurring schedules |
+| `solid_cache` | Database-backed Rails cache |
+| `rack-cors` | Cross-origin resource sharing |
+| `rswag-api` + `rswag-ui` | Swagger UI and API docs serving |
+| `rspec-rails` | Test framework |
+| `rswag-specs` | Swagger spec generation from request tests |
+| `factory_bot_rails` | Test data factories |
+| `faker` | Realistic fake data generation |
+| `rubocop` + extensions | Code linting (Rails, RSpec, Performance cops) |
+| `brakeman` | Static security analysis |
+| `kamal` | Deployment (Docker-based) |
+
+---
+
+## Common Commands Reference
+
+```bash
+# Server
+rails s                              # Start development server (port 3000)
+rails c                              # Rails console
+
+# Main database
+rails db:create                      # Create main DB
+rails db:migrate                     # Run main DB migrations
+rails db:seed                        # Seed companies + tenant DBs + sample data
+
+# Tenant databases
+rake tenant:create_all               # Create DBs for all active companies
+rake tenant:migrate                  # Run tenant migrations for all companies
+rake tenant:reset                    # Drop + create + migrate all tenant DBs
+COMPANY_ID=1 rake tenant:create      # Create DB for a specific company
+COMPANY_ID=1 rake tenant:drop        # Drop DB for a specific company
+
+# Tests
+bundle exec rspec                    # Run all 26 specs
+bundle exec rspec --format doc       # Verbose output
+
+# Code quality
+bundle exec rubocop                  # Lint Ruby code
+bundle exec brakeman                 # Security scan
+
+# Swagger
+bundle exec rake rswag:specs:swaggerize   # Regenerate swagger.yaml
+
+# Background jobs (Solid Queue)
+bin/jobs                             # Start the job worker
+```
