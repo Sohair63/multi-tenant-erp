@@ -155,12 +155,33 @@ COMPANY_ID=1 rake tenant:create
 # Run tenant migrations for all companies
 rake tenant:migrate
 
+# Dump tenant schema manually
+rake tenant:schema_dump
+
 # Drop a specific company's database
 COMPANY_ID=1 rake tenant:drop
 
 # Full reset (drop + create + migrate) for all companies
 rake tenant:reset
 ```
+
+### Adding a New Tenant Migration
+
+Use the custom `tenant_migration` generator — it places files directly in `db/tenant_migrate/`:
+
+```bash
+# Generate a tenant migration (goes to db/tenant_migrate/ automatically)
+rails generate tenant_migration AddPhoneToUsers phone:string
+
+# Run it — db:migrate auto-runs tenant migrations too
+rails db:migrate
+```
+
+`db:migrate` automatically runs pending tenant migrations across all active tenant databases and dumps `db/tenant_schema.rb`. You can also run tenant migrations independently with `rake tenant:migrate`.
+
+**Schema files:**
+- `db/schema.rb` — main database (companies)
+- `db/tenant_schema.rb` — tenant database (users, shops, products, orders, order_items)
 
 ---
 
@@ -310,26 +331,54 @@ spec/
 
 **Rails 8 specifics**: `Tenant.switch` works by calling `ActiveRecord::Base.establish_connection` with the tenant's database config. The `Company` model has its own dedicated connection pool (`establish_connection` at class load time) so it can always query the main database regardless of the current tenant context.
 
-### 2. Custom Tenant Module over Apartment Gem
+### 2. Custom Tenant Module — Why No Gem?
 
-We use a custom `Tenant` module (`lib/tenant.rb`, ~45 lines) instead of the [Apartment](https://github.com/influitive/apartment) gem.
+We use a custom `Tenant` module (`lib/tenant.rb`, ~45 lines) instead of a multi-tenancy gem. This was a deliberate decision after evaluating the available options.
 
-**Why not Apartment?**
+**Gems considered and why they were rejected:**
 
-- **Unmaintained**: Apartment has been abandoned since ~2020 and does not support Rails 7+. The community fork `ros-apartment` has spotty compatibility with newer Rails versions.
-- **Minimal surface area**: Our `Tenant` module is ~45 lines — easy to understand, debug, and extend. Apartment pulls in middleware, Rake tasks, and configuration DSL that add complexity for features we don't need.
-- **Full control**: Connection switching, error handling, and thread safety are explicit in our code. No surprises from gem internals during upgrades.
-- **No missing features**: Everything Apartment provided that we need is already covered:
+| Gem | Strategy | Why not |
+|-----|----------|---------|
+| [Apartment](https://github.com/influitive/apartment) | Database-per-tenant | Abandoned since ~2020, no Rails 7+ support |
+| [ros-apartment](https://github.com/rails-on-services/apartment) | Database-per-tenant | Community fork of Apartment; spotty Rails 8 compatibility, inherits Apartment's thread-safety issues |
+| [activerecord-tenanted](https://github.com/basecamp/activerecord-tenanted) | Database-per-tenant | Basecamp's modern solution, but **SQLite only** — no PostgreSQL support yet. Also requires Rails 8.1+ |
+| [acts_as_tenant](https://github.com/ErwinM/acts_as_tenant) | Shared DB, row-level scoping | Different isolation model — scopes via `WHERE tenant_id = ?` instead of separate databases. Weaker isolation guarantees |
+| [activerecord-multi-tenant](https://github.com/citusdata/activerecord-multi-tenant) | Shared DB with Citus | Designed for distributed Postgres (Citus extension), not standard database-per-tenant |
+
+**For database-per-tenant with PostgreSQL on Rails 8, no actively maintained gem exists today.**
+
+**Benefits of our custom approach:**
+
+- **~165 lines total** (`lib/tenant.rb` + `lib/tasks/tenant.rake` + generator) — easy to understand, debug, and extend
+- **Zero external dependencies** — no risk of gem abandonment breaking production
+- **Full control** — connection switching, thread safety, and error handling are explicit in our code. No surprises from monkey-patched Rails internals during upgrades
+- **Apartment-level DX** — custom generator, auto-migrating `db:migrate`, automatic schema dumps. Developer workflow is seamless:
+
+```bash
+# 1. Generate a tenant migration (auto-placed in db/tenant_migrate/)
+rails generate tenant_migration AddPhoneToUsers phone:string
+
+# 2. Standard db:migrate — runs main + all tenant databases automatically
+rails db:migrate
+# => Migrated main database
+# => Migrated: tenant_acme_development
+# => Migrated: tenant_globex_development
+# => Dumped tenant schema to db/tenant_schema.rb
+```
+
+**Feature parity with Apartment:**
 
 | Concern | Apartment | Our setup |
 |---------|-----------|-----------|
 | DB switching | Elevator middleware | `Tenant.switch` / `Tenant.switch!` |
 | Subdomain routing | Config + middleware | `Authenticatable` concern (JWT contains `company_id`) |
-| Tenant migrations | `rake apartment:migrate` | `rake tenant:migrate` (custom task) |
+| Tenant migrations | `rake apartment:migrate` | `rails db:migrate` (auto-runs tenant migrations) |
+| Migration generator | `rails generate migration` | `rails generate tenant_migration` (places in `db/tenant_migrate/`) |
+| Schema dump | Single `schema.rb` | `db/schema.rb` (main) + `db/tenant_schema.rb` (tenants) |
 | Excluded models | Config allowlist | `ApplicationRecord` vs `TenantRecord` base classes |
 | Auto-create DB | `Tenant.create` | `rake tenant:create` / `db:seed` |
 
-**Bottom line**: Zero dependency on a dead library, same database-level isolation guarantees, and a codebase we fully own.
+**Future consideration**: When [activerecord-tenanted](https://github.com/basecamp/activerecord-tenanted) adds PostgreSQL support, it would be worth evaluating — it's backed by Basecamp and built on Rails' native horizontal sharding APIs (`connects_to` / `connected_to`). Migration path from our setup would be straightforward since the core concepts are identical.
 
 ### 3. Domain Model
 
@@ -470,7 +519,8 @@ rails db:seed                        # Seed companies + tenant DBs + sample data
 
 # Tenant databases
 rake tenant:create_all               # Create DBs for all active companies
-rake tenant:migrate                  # Run tenant migrations for all companies
+rake tenant:migrate                  # Run tenant migrations + dump tenant_schema.rb
+rake tenant:schema_dump              # Dump tenant schema manually
 rake tenant:reset                    # Drop + create + migrate all tenant DBs
 COMPANY_ID=1 rake tenant:create      # Create DB for a specific company
 COMPANY_ID=1 rake tenant:drop        # Drop DB for a specific company

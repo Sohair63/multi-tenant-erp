@@ -37,4 +37,15 @@ companies.each do |company|
   end
 end
 
+# Dump tenant schema after seed so db/tenant_schema.rb stays in sync
+if companies.any?
+  Tenant.switch(companies.first) do
+    schema_path = Rails.root.join("db/tenant_schema.rb")
+    File.open(schema_path, "w") do |f|
+      ActiveRecord::SchemaDumper.dump(ActiveRecord::Base.connection_pool, f)
+    end
+    puts "\nDumped tenant schema to db/tenant_schema.rb"
+  end
+end
+
 puts "\n=== Seeding Complete ==="

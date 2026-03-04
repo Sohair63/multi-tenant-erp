@@ -1,0 +1,13 @@
+# frozen_string_literal: true
+
+class <%= class_name %> < ActiveRecord::Migration[<%= ActiveRecord::Migration.current_version %>]
+  def change
+<% attributes.each do |attribute| -%>
+<% if attribute.reference? -%>
+    add_reference :<%= target_table_name %>, :<%= attribute.name %>, foreign_key: true
+<% else -%>
+    add_column :<%= target_table_name %>, :<%= attribute.name %>, :<%= attribute.type %>
+<% end -%>
+<% end -%>
+  end
+end

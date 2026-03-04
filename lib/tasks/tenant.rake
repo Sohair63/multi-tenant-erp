@@ -21,6 +21,14 @@ namespace :tenant do
       migrate_tenant(company)
       puts "Migrated: #{company.database_name}"
     end
+    dump_tenant_schema(companies.first) if companies.any?
+  end
+
+  desc "Dump tenant schema to db/tenant_schema.rb"
+  task schema_dump: :environment do
+    company = Company.active.first
+    abort "No active company found. Run db:seed first." unless company
+    dump_tenant_schema(company)
   end
 
   desc "Drop database for a specific company (COMPANY_ID=1)"
@@ -39,6 +47,7 @@ namespace :tenant do
       migrate_tenant(company)
       puts "Reset: #{company.database_name}"
     end
+    dump_tenant_schema(companies.first) if companies.any?
   end
 
   def create_tenant_database(company)
@@ -67,4 +76,28 @@ namespace :tenant do
       ).migrate
     end
   end
+
+  def dump_tenant_schema(company)
+    schema_path = Rails.root.join("db/tenant_schema.rb")
+    Tenant.switch(company) do
+      File.open(schema_path, "w") do |f|
+        ActiveRecord::SchemaDumper.dump(ActiveRecord::Base.connection_pool, f)
+      end
+    end
+    puts "Dumped tenant schema to db/tenant_schema.rb"
+  end
+end
+
+# Auto-run tenant migrations after db:migrate
+Rake::Task["db:migrate"].enhance do
+  Rake::Task["tenant:migrate"].invoke if Company.table_exists? && Company.active.exists?
+rescue ActiveRecord::NoDatabaseError, ActiveRecord::StatementInvalid
+  # Skip if database doesn't exist yet (e.g., during initial setup)
+end
+
+# Auto-dump tenant schema after db:schema:dump
+Rake::Task["db:schema:dump"].enhance do
+  Rake::Task["tenant:schema_dump"].invoke if Company.table_exists? && Company.active.exists?
+rescue ActiveRecord::NoDatabaseError, ActiveRecord::StatementInvalid
+  # Skip tenant schema dump if database doesn't exist yet
 end
