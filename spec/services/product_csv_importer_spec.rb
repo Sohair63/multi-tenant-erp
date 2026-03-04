@@ -39,7 +39,7 @@ RSpec.describe ProductCsvImporter, :tenant do
     it "raises error for missing file" do
       expect {
         described_class.new("/nonexistent.csv").call
-      }.to raise_error(ProductCsvImporter::ImportError, /not found/)
+      }.to raise_error(CsvReader::FileNotFoundError, /not found/)
     end
   end
 end

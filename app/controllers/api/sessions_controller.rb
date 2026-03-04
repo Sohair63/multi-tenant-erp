@@ -4,6 +4,7 @@ module Api
 
     def create
       result = LoginService.new(**login_params.to_h.symbolize_keys).call
+
       if result.success?
         render json: LoginSerializer.new(result.data).serializable_hash
       else

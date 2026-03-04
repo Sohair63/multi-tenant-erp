@@ -1,19 +1,17 @@
-require "csv"
-
 class ProductCsvImporter
-  class ImportError < StandardError; end
+  attr_reader :reader
 
   def initialize(csv_path)
-    @csv_path = csv_path
+    @reader = CsvReader.new(file_path: csv_path)
   end
 
   def call
-    validate_file!
-
+    rows = reader.rows
+    existing_products = load_existing_products(rows)
     results = { created: 0, updated: 0, errors: [] }
 
-    CSV.foreach(csv_path, headers: true, header_converters: :symbol) do |row|
-      process_row(row, results)
+    rows.each do |row|
+      process_row(row, existing_products, results)
     end
 
     Rails.logger.info("[ProductCsvImporter] Import complete: #{results.inspect}")
@@ -22,16 +20,15 @@ class ProductCsvImporter
 
   private
 
-  attr_reader :csv_path
-
-  def validate_file!
-    raise ImportError, "CSV file not found: #{csv_path}" unless File.exist?(csv_path)
+  def load_existing_products(rows)
+    skus = rows.map { |row| row[:sku] }
+    Product.where(sku: skus).index_by(&:sku)
   end
 
-  def process_row(row, results)
-    product = Product.find_or_initialize_by(sku: row[:sku])
-
+  def process_row(row, existing_products, results)
+    product = existing_products[row[:sku]] || Product.new(sku: row[:sku])
     is_new = product.new_record?
+
     product.assign_attributes(
       name: row[:name],
       description: row[:description],
