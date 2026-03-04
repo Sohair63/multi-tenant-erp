@@ -5,7 +5,7 @@ module Authenticatable
 
   def authenticate_user!
     token = extract_token
-    payload = JwtService.decode(token)
+    payload = JsonWebToken.decode(token)
 
     if payload.nil?
       render json: { error: "Unauthorized" }, status: :unauthorized

@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe JwtService do
+RSpec.describe JsonWebToken do
   let(:payload) { { user_id: 1, company_id: 2 } }
 
   describe ".encode" do

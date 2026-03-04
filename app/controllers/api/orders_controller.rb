@@ -11,28 +11,12 @@ module Api
     end
 
     def create
-      order = Order.new(shop_id: order_params[:shop_id], user: current_user)
-
-      ActiveRecord::Base.transaction do
-        order_params[:items].each do |item|
-          product = Product.find(item[:product_id])
-          order.order_items.build(
-            product: product,
-            quantity: item[:quantity],
-            unit_price: product.price
-          )
-        end
-
-        order.save!
+      result = OrderCreateService.new(params: order_params, user: current_user, company: current_company).call
+      if result.success?
+        render json: OrderSerializer.new(result.data).serializable_hash, status: :created
+      else
+        render json: { error: result.data }, status: result.status
       end
-
-      ReportOrderJob.perform_later(current_company.id, order.id)
-
-      render json: OrderSerializer.new(order).serializable_hash, status: :created
-    rescue ActiveRecord::RecordInvalid => e
-      render json: { error: e.message }, status: :unprocessable_entity
-    rescue ActiveRecord::RecordNotFound => e
-      render json: { error: e.message }, status: :not_found
     end
 
     private

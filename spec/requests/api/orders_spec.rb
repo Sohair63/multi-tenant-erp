@@ -7,7 +7,7 @@ RSpec.describe "Api::Orders" do
     Tenant.switch(company) { User.find_by!(email: "test-admin@test.com") }
   end
 
-  let(:token) { JwtService.encode(user_id: test_user.id, company_id: company.id) }
+  let(:token) { JsonWebToken.encode(user_id: test_user.id, company_id: company.id) }
   let(:Authorization) { "Bearer #{token}" } # rubocop:disable RSpec/VariableName
 
   path "/api/orders" do

@@ -1,4 +1,4 @@
-class JwtService
+class JsonWebToken
   SECRET_KEY = Rails.application.secret_key_base
   ALGORITHM = "HS256"
   EXPIRATION = 24.hours
