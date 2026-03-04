@@ -12,6 +12,7 @@ gem "kamal", require: false
 gem "thruster", require: false
 gem "rack-cors"
 gem "jwt", "~> 2.9"
+gem "alba", "~> 3.0"
 
 # API documentation
 gem "rswag-api"

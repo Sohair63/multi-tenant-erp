@@ -216,6 +216,13 @@ app/
 ├── jobs/
 │   ├── product_sync_job.rb           # Periodic CSV sync (every 6h)
 │   └── report_order_job.rb           # Async order reporting with retries
+├── serializers/
+│   ├── order_serializer.rb           # Order with nested shop, user, items
+│   ├── order_item_serializer.rb      # OrderItem (id, product_id, qty, price)
+│   ├── shop_serializer.rb            # Shop (id, name) — lightweight for nesting
+│   ├── user_serializer.rb            # User (id, email, name, role)
+│   ├── company_serializer.rb         # Company (id, name, subdomain)
+│   └── login_serializer.rb           # Login response (token, user, company)
 ├── models/
 │   ├── application_record.rb         # Base for main DB models
 │   ├── tenant_record.rb              # Abstract base for tenant DB models
@@ -348,7 +355,21 @@ Company (main DB)
 | `ReportOrderJob` | After order creation | On-demand | Reports order to external API, retries 5x |
 | `ProductSyncJob` | Recurring | Every 6 hours | Syncs CSV products for all active tenants |
 
-### 6. CSV Product Synchronization
+### 6. JSON Serialization (Alba over Jbuilder)
+
+API responses are serialized using [Alba](https://github.com/okuramasafumi/alba) — plain Ruby classes in `app/serializers/` with a declarative DSL (`attributes`, `one`, `many`).
+
+**Why Alba instead of Jbuilder?**
+
+- **Co-located logic**: Each serializer is a single Ruby class with attributes and associations in one place. Jbuilder splits this across `.jbuilder` view templates and controllers.
+- **Testable in isolation**: `OrderSerializer.new(order).serializable_hash` can be tested directly in a unit test. Jbuilder requires full request specs to exercise templates.
+- **No template overhead**: No view lookup or rendering pipeline — just a Ruby object in, hash/JSON out. Better fit for an API-only app.
+- **Explicit dependencies**: `one :shop, resource: ShopSerializer` makes nesting obvious vs. Jbuilder's `json.partial!` which relies on file paths.
+- **Performance**: Alba is consistently the fastest Ruby JSON serializer in benchmarks.
+
+Error responses (`render json: { error: "..." }`) remain as inline hashes — they're one-liners where a serializer would be overkill.
+
+### 7. CSV Product Synchronization
 
 - `ProductSyncJob` iterates all active companies and looks for a CSV file at `data/csv/{subdomain}_products.csv`.
 - `ProductCsvImporter` reads the CSV and upserts products by SKU (creates new, updates existing).
@@ -401,6 +422,7 @@ ACME-002,Gadget Plus,Advanced electronic gadget,49.99
 | `jwt` | JSON Web Token generation/verification |
 | `solid_queue` | Background jobs with recurring schedules |
 | `solid_cache` | Database-backed Rails cache |
+| `alba` | JSON serialization (declarative DSL) |
 | `rack-cors` | Cross-origin resource sharing |
 | `rswag-api` + `rswag-ui` | Swagger UI and API docs serving |
 | `rspec-rails` | Test framework |

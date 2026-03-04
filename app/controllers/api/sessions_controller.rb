@@ -14,11 +14,8 @@ module Api
 
         if user&.authenticate(login_params[:password])
           token = JwtService.encode(user_id: user.id, company_id: company.id)
-          render json: {
-            token: token,
-            user: { id: user.id, email: user.email, name: user.name, role: user.role },
-            company: { id: company.id, name: company.name, subdomain: company.subdomain }
-          }
+          login_data = OpenStruct.new(token: token, user: user, company: company)
+          render json: LoginSerializer.new(login_data).serializable_hash
         else
           render json: { error: "Invalid email or password" }, status: :unauthorized
         end
