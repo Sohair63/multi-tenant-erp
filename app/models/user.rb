@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 class User < TenantRecord
   USER_ROLES = %w[admin manager staff]
 

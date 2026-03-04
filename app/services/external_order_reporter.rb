@@ -13,32 +13,31 @@ class ExternalOrderReporter < ApplicationService
   end
 
   def call
-    response = report_to_external_api
+    response = post_to_external_api
     handle_response(response)
-  end
+    mark_as_reported
 
-  private
-
-  def report_to_external_api
-    HttpClient.post(
-      EXTERNAL_API_URL,
-      body: build_payload,
-      headers: { "Authorization" => "Bearer #{API_KEY}" }
-    )
+    Result.new(order)
   rescue HttpClient::ConnectionError => e
     raise ReportingError, e.message
   end
 
+  private
+
+  def post_to_external_api
+    HttpClient.post(EXTERNAL_API_URL, body: build_payload, headers: { "Authorization" => "Bearer #{API_KEY}" })
+  end
+
   def handle_response(response)
     case response.code.to_i
-    when 200..299
-      order.update!(reported_to_external: true, reported_at: Time.current)
-      { success: true, status: response.code }
-    when 400..499
-      raise ReportingError, "Client error (#{response.code}): #{response.body}"
-    else
-      raise ReportingError, "Server error (#{response.code}): #{response.body}"
+    when 200..299 then response
+    when 400..499 then raise ReportingError, "Client error (#{response.code}): #{response.body}"
+    else raise ReportingError, "Server error (#{response.code}): #{response.body}"
     end
+  end
+
+  def mark_as_reported
+    order.update!(reported_to_external: true, reported_at: Time.current)
   end
 
   def build_payload

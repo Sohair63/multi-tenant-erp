@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 class ProductSyncJob < ApplicationJob
   queue_as :default
 
@@ -18,10 +20,10 @@ class ProductSyncJob < ApplicationJob
     end
 
     Tenant.switch(company) do
-      results = ProductCsvImporter.call(csv_path)
-      Rails.logger.info("[ProductSyncJob] #{company.subdomain}: #{results.inspect}")
+      result = ProductCsvImporter.call(csv_path)
+      Rails.logger.info("[ProductSyncJob] #{company.subdomain}: #{result.data.inspect}")
     end
-  rescue StandardError => e
+  rescue CsvReader::FileNotFoundError => e
     Rails.logger.error("[ProductSyncJob] Failed for #{company.subdomain}: #{e.message}")
   end
 

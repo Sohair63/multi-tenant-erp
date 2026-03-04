@@ -1,6 +1,8 @@
+# frozen_string_literal: true
+
 module Api
-  class SessionsController < ApplicationController
-    skip_before_action :verify_authenticity_token, raise: false
+  class SessionsController < BaseController
+    skip_before_action :authenticate_user!
 
     def create
       result = LoginService.call(**login_params.to_h.symbolize_keys)

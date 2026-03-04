@@ -310,7 +310,28 @@ spec/
 
 **Rails 8 specifics**: `Tenant.switch` works by calling `ActiveRecord::Base.establish_connection` with the tenant's database config. The `Company` model has its own dedicated connection pool (`establish_connection` at class load time) so it can always query the main database regardless of the current tenant context.
 
-### 2. Domain Model
+### 2. Custom Tenant Module over Apartment Gem
+
+We use a custom `Tenant` module (`lib/tenant.rb`, ~45 lines) instead of the [Apartment](https://github.com/influitive/apartment) gem.
+
+**Why not Apartment?**
+
+- **Unmaintained**: Apartment has been abandoned since ~2020 and does not support Rails 7+. The community fork `ros-apartment` has spotty compatibility with newer Rails versions.
+- **Minimal surface area**: Our `Tenant` module is ~45 lines — easy to understand, debug, and extend. Apartment pulls in middleware, Rake tasks, and configuration DSL that add complexity for features we don't need.
+- **Full control**: Connection switching, error handling, and thread safety are explicit in our code. No surprises from gem internals during upgrades.
+- **No missing features**: Everything Apartment provided that we need is already covered:
+
+| Concern | Apartment | Our setup |
+|---------|-----------|-----------|
+| DB switching | Elevator middleware | `Tenant.switch` / `Tenant.switch!` |
+| Subdomain routing | Config + middleware | `Authenticatable` concern (JWT contains `company_id`) |
+| Tenant migrations | `rake apartment:migrate` | `rake tenant:migrate` (custom task) |
+| Excluded models | Config allowlist | `ApplicationRecord` vs `TenantRecord` base classes |
+| Auto-create DB | `Tenant.create` | `rake tenant:create` / `db:seed` |
+
+**Bottom line**: Zero dependency on a dead library, same database-level isolation guarantees, and a codebase we fully own.
+
+### 3. Domain Model
 
 ```
 Company (main DB)
@@ -331,14 +352,14 @@ Company (main DB)
 - **User.role**: Simple string enum (`admin`, `manager`, `staff`). Sufficient for this scope; can be replaced with a proper RBAC system.
 - **TenantRecord**: Abstract base class — all tenant models inherit from it. Serves as a semantic marker and future hook point.
 
-### 3. Authentication (JWT)
+### 4. Authentication (JWT)
 
 - Login requires `email`, `password`, and `subdomain` (to identify the company).
 - The JWT payload contains `user_id` and `company_id`, so every authenticated request can resolve the tenant.
 - Tokens are signed with HS256 using the Rails secret key base and expire after 24 hours.
 - The `Authenticatable` concern handles the full flow: decode token → find company → switch tenant → find user.
 
-### 4. External Order Reporting
+### 5. External Order Reporting
 
 - After order creation, a `ReportOrderJob` is enqueued to report the order to a mock third-party API.
 - `ExternalOrderReporter` is a service class that handles the HTTP request, payload construction, and response handling.
@@ -346,7 +367,7 @@ Company (main DB)
 - The job retries up to 5 times with polynomial backoff on connection failures or server errors.
 - The order is marked as `reported_to_external: true` with a `reported_at` timestamp on success.
 
-### 5. Background Jobs (Solid Queue)
+### 6. Background Jobs (Solid Queue)
 
 **Why Solid Queue?** It ships with Rails 8, requires no additional infrastructure (Redis, etc.), and supports recurring schedules natively via `config/recurring.yml`.
 
@@ -355,7 +376,7 @@ Company (main DB)
 | `ReportOrderJob` | After order creation | On-demand | Reports order to external API, retries 5x |
 | `ProductSyncJob` | Recurring | Every 6 hours | Syncs CSV products for all active tenants |
 
-### 6. JSON Serialization (Alba over Jbuilder)
+### 7. JSON Serialization (Alba over Jbuilder)
 
 API responses are serialized using [Alba](https://github.com/okuramasafumi/alba) — plain Ruby classes in `app/serializers/` with a declarative DSL (`attributes`, `one`, `many`).
 
@@ -369,7 +390,7 @@ API responses are serialized using [Alba](https://github.com/okuramasafumi/alba)
 
 Error responses (`render json: { error: "..." }`) remain as inline hashes — they're one-liners where a serializer would be overkill.
 
-### 7. CSV Product Synchronization
+### 8. CSV Product Synchronization
 
 - `ProductSyncJob` iterates all active companies and looks for a CSV file at `data/csv/{subdomain}_products.csv`.
 - `ProductCsvImporter` reads the CSV and upserts products by SKU (creates new, updates existing).

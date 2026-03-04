@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 class Order < TenantRecord
   ORDER_STATUSES = %w[pending confirmed shipped delivered cancelled]
 

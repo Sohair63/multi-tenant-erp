@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 class ReportOrderJob < ApplicationJob
   queue_as :default
   retry_on ExternalOrderReporter::ReportingError, wait: :polynomially_longer, attempts: 5

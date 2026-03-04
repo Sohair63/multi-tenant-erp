@@ -15,10 +15,11 @@ RSpec.describe ProductCsvImporter, :tenant do
 
   describe "#call" do
     it "creates new products from CSV" do
-      results = described_class.call(csv_path.to_s)
+      result = described_class.call(csv_path.to_s)
 
-      expect(results[:created]).to eq(2)
-      expect(results[:updated]).to eq(0)
+      expect(result).to be_success
+      expect(result.data[:created]).to eq(2)
+      expect(result.data[:updated]).to eq(0)
       expect(Product.find_by(sku: "TEST-IMP-001").name).to eq("Test Widget")
       expect(Product.find_by(sku: "TEST-IMP-002").name).to eq("Test Gadget")
     end
@@ -26,10 +27,11 @@ RSpec.describe ProductCsvImporter, :tenant do
     it "updates existing products" do
       create(:product, sku: "TEST-IMP-001", name: "Old Name", price: 5.00)
 
-      results = described_class.call(csv_path.to_s)
+      result = described_class.call(csv_path.to_s)
 
-      expect(results[:created]).to eq(1)
-      expect(results[:updated]).to eq(1)
+      expect(result).to be_success
+      expect(result.data[:created]).to eq(1)
+      expect(result.data[:updated]).to eq(1)
 
       product = Product.find_by(sku: "TEST-IMP-001")
       expect(product.name).to eq("Test Widget")

@@ -17,7 +17,7 @@ class ProductCsvImporter < ApplicationService
     end
 
     Rails.logger.info("[ProductCsvImporter] Import complete: #{results.inspect}")
-    results
+    Result.new(results)
   end
 
   private
