@@ -1,4 +1,6 @@
-class OrderCreateService
+# frozen_string_literal: true
+
+class OrderCreateService < ApplicationService
   attr_reader :params, :user, :company
 
   def initialize(params:, user:, company:)

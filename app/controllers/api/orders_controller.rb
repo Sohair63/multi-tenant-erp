@@ -18,7 +18,7 @@ module Api
     end
 
     def create
-      result = OrderCreateService.new(params: order_params, user: current_user, company: current_company).call
+      result = OrderCreateService.call(params: order_params, user: current_user, company: current_company)
 
       if result.success?
         render json: OrderSerializer.new(result.data).serializable_hash, status: :created

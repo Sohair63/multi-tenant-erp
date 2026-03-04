@@ -3,7 +3,7 @@ module Api
     skip_before_action :verify_authenticity_token, raise: false
 
     def create
-      result = LoginService.new(**login_params.to_h.symbolize_keys).call
+      result = LoginService.call(**login_params.to_h.symbolize_keys)
 
       if result.success?
         render json: LoginSerializer.new(result.data).serializable_hash

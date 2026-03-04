@@ -9,7 +9,7 @@ class ReportOrderJob < ApplicationJob
       order = Order.includes(:shop, order_items: :product).find(order_id)
       return if order.reported_to_external?
 
-      ExternalOrderReporter.new(order).call
+      ExternalOrderReporter.call(order)
     end
   end
 end

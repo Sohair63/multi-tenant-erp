@@ -1,4 +1,6 @@
-class ProductCsvImporter
+# frozen_string_literal: true
+
+class ProductCsvImporter < ApplicationService
   attr_reader :reader
 
   def initialize(csv_path)

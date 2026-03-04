@@ -1,8 +1,12 @@
-class ExternalOrderReporter
-  EXTERNAL_API_URL = "https://api.external-erp.example.com/orders".freeze
+# frozen_string_literal: true
+
+class ExternalOrderReporter < ApplicationService
+  EXTERNAL_API_URL = "https://api.external-erp.example.com/orders"
   API_KEY = ENV.fetch("EXTERNAL_API_KEY", "demo-api-key-12345")
 
   class ReportingError < StandardError; end
+
+  attr_reader :order
 
   def initialize(order)
     @order = order
@@ -14,8 +18,6 @@ class ExternalOrderReporter
   end
 
   private
-
-  attr_reader :order
 
   def report_to_external_api
     uri = URI(EXTERNAL_API_URL)

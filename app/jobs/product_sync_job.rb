@@ -18,7 +18,7 @@ class ProductSyncJob < ApplicationJob
     end
 
     Tenant.switch(company) do
-      results = ProductCsvImporter.new(csv_path).call
+      results = ProductCsvImporter.call(csv_path)
       Rails.logger.info("[ProductSyncJob] #{company.subdomain}: #{results.inspect}")
     end
   rescue StandardError => e

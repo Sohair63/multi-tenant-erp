@@ -1,4 +1,6 @@
-class LoginService
+# frozen_string_literal: true
+
+class LoginService < ApplicationService
   attr_reader :email, :password, :subdomain
 
   def initialize(email:, password:, subdomain:)

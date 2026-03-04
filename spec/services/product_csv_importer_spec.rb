@@ -15,7 +15,7 @@ RSpec.describe ProductCsvImporter, :tenant do
 
   describe "#call" do
     it "creates new products from CSV" do
-      results = described_class.new(csv_path.to_s).call
+      results = described_class.call(csv_path.to_s)
 
       expect(results[:created]).to eq(2)
       expect(results[:updated]).to eq(0)
@@ -26,7 +26,7 @@ RSpec.describe ProductCsvImporter, :tenant do
     it "updates existing products" do
       create(:product, sku: "TEST-IMP-001", name: "Old Name", price: 5.00)
 
-      results = described_class.new(csv_path.to_s).call
+      results = described_class.call(csv_path.to_s)
 
       expect(results[:created]).to eq(1)
       expect(results[:updated]).to eq(1)
@@ -38,7 +38,7 @@ RSpec.describe ProductCsvImporter, :tenant do
 
     it "raises error for missing file" do
       expect {
-        described_class.new("/nonexistent.csv").call
+        described_class.call("/nonexistent.csv")
       }.to raise_error(CsvReader::FileNotFoundError, /not found/)
     end
   end
