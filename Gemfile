@@ -11,7 +11,7 @@ gem "bootsnap", require: false
 gem "kamal", require: false
 gem "thruster", require: false
 gem "rack-cors"
-gem "jwt", "~> 2.9"
+gem "jwt", "~> 3.1"
 gem "alba", "~> 3.0"
 
 # API documentation
