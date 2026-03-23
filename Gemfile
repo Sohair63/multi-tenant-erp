@@ -31,4 +31,4 @@ group :development, :test do
   gem "faker"
 end
 
-gem "pagy", "~> 43.3"
+gem "pagy", "~> 43.4"
