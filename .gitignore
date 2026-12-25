@@ -8,6 +8,7 @@
 /.bundle
 
 # Ignore all environment files.
+/.env*
 
 # Ignore all logfiles and tempfiles.
 /log/*
@@ -33,5 +34,3 @@
 .claude/
 CLAUDE.md
 .DS_Store
-config.bat
-node_modules
